@@ -2,13 +2,14 @@
 from unittest.mock import patch
 
 from homeassistant import config_entries
+from homeassistant.components import persistent_notification
 from homeassistant.const import CONF_API_KEY, CONF_URL, CONF_VERIFY_SSL
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
 
 from custom_components.seerr_requests.const import (
-    CONF_EXTERNAL_URL, CONF_NOTIFY_SERVICES, CONF_WEBHOOK_ID, DOMAIN,
+    CONF_EXTERNAL_URL, CONF_HA_NOTIFICATIONS, CONF_NOTIFY_SERVICES, CONF_WEBHOOK_ID, DOMAIN,
 )
 
 URL = "http://seerr.local:5055"
@@ -190,6 +191,59 @@ async def test_notifications(hass: HomeAssistant, aioclient_mock):
     assert await hass.config_entries.async_unload(entry.entry_id)
 
 
+def sidebar(hass):
+    """The sidebar notifications showing now, by id."""
+    return dict(hass.data.get("persistent_notification", {}))
+
+
+async def test_sidebar_notifications(hass: HomeAssistant, aioclient_mock):
+    mock_api(aioclient_mock, [REQ_MOVIE])
+    entry = make_entry(hass, {CONF_HA_NOTIFICATIONS: True})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    # Requests already waiting are shown.
+    assert set(sidebar(hass)) == {"seerr_request_11"}
+
+    # A new one gets its own notification.
+    mock_api(aioclient_mock, [REQ_MOVIE, REQ_TV])
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    shown = sidebar(hass)
+    assert set(shown) == {"seerr_request_11", "seerr_request_12"}
+    assert shown["seerr_request_12"]["title"] == "New TV request"
+    assert shown["seerr_request_12"]["message"].startswith(
+        "Sue requested Severance (2022) · Seasons 1–2, 4K")
+
+    # One the user dismisses doesn't come back on the next refresh.
+    persistent_notification.async_dismiss(hass, "seerr_request_11")
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert set(sidebar(hass)) == {"seerr_request_12"}
+
+    # Handled in Seerr itself: cleared.
+    mock_api(aioclient_mock, [REQ_MOVIE])
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert sidebar(hass) == {}
+
+    # Turning the option off clears what is showing.
+    mock_api(aioclient_mock, [REQ_MOVIE, REQ_TV])
+    await entry.runtime_data.coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert set(sidebar(hass)) == {"seerr_request_12"}
+    hass.config_entries.async_update_entry(entry, options={CONF_HA_NOTIFICATIONS: False})
+    await hass.async_block_till_done()
+    assert sidebar(hass) == {}
+
+
+async def test_sidebar_notifications_off_by_default(hass: HomeAssistant, aioclient_mock):
+    mock_api(aioclient_mock, [REQ_MOVIE])
+    entry = make_entry(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert sidebar(hass) == {}
+
+
 async def test_options_flow(hass: HomeAssistant, aioclient_mock):
     mock_api(aioclient_mock, [])
     async_mock_service(hass, "notify", "mobile_app_pixel")
@@ -199,9 +253,10 @@ async def test_options_flow(hass: HomeAssistant, aioclient_mock):
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {CONF_NOTIFY_SERVICES: ["notify.mobile_app_pixel"], "scan_interval": 30})
+        result["flow_id"], {CONF_NOTIFY_SERVICES: ["notify.mobile_app_pixel"], CONF_HA_NOTIFICATIONS: True, "scan_interval": 30})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options["scan_interval"] == 30
+    assert entry.options[CONF_HA_NOTIFICATIONS] is True
 
 
 def test_brand_images():

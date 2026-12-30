@@ -1,4 +1,5 @@
-"""Phone notifications with Approve / Decline buttons, and the new-request event."""
+"""Phone notifications with Approve / Decline buttons, Home Assistant sidebar
+notifications, and the new-request event."""
 
 from __future__ import annotations
 
@@ -6,12 +7,13 @@ import asyncio
 import logging
 from typing import Any
 
+from homeassistant.components import persistent_notification
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.storage import Store
 
-from .const import CONF_NOTIFY_SERVICES, DOMAIN, EVENT_NEW_REQUEST
+from .const import CONF_HA_NOTIFICATIONS, CONF_NOTIFY_SERVICES, DOMAIN, EVENT_NEW_REQUEST
 from .coordinator import AlreadyHandled, SeerrCoordinator
 from .models import season_text
 
@@ -25,6 +27,21 @@ def _tag(request_id: int) -> str:
     return f"seerr_request_{request_id}"
 
 
+def _describe(request: dict[str, Any]) -> tuple[str, str]:
+    """Title and message for a request, the same on phones and in the sidebar."""
+    name = request["title"] + (f" ({request['year']})" if request.get("year") else "")
+    extras = []
+    if request["type"] == "tv" and request.get("seasons"):
+        extras.append(season_text(request["seasons"]))
+    if request.get("is4k"):
+        extras.append("4K")
+    message = f"{request['requested_by']} requested {name}"
+    if extras:
+        message += " · " + ", ".join(extras)
+    kind = "TV" if request["type"] == "tv" else "movie"
+    return f"New {kind} request", message
+
+
 class SeerrNotifier:
     """Watches for new requests, sends notifications and handles button taps."""
 
@@ -34,6 +51,8 @@ class SeerrNotifier:
         self._services: list[str] = [
             s.removeprefix("notify.") for s in entry.options.get(CONF_NOTIFY_SERVICES, [])
         ]
+        self._sidebar: bool = entry.options.get(CONF_HA_NOTIFICATIONS, False)
+        self._in_sidebar: set[int] = set()  # requests with a sidebar notification
         self._prefix = f"SEERR_{entry.entry_id[:8].upper()}_"
         self._store: Store[dict[str, Any]] = Store(hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}")
         self._known: set[int] | None = None  # None = first run ever
@@ -56,6 +75,8 @@ class SeerrNotifier:
         for unsub in self._unsubs:
             unsub()
         self._unsubs.clear()
+        # Setting changed or integration removed: don't leave old ones behind.
+        self._sync_sidebar({})
 
     @callback
     def _on_update(self) -> None:
@@ -67,6 +88,8 @@ class SeerrNotifier:
             if data is None:
                 return
             current = {r["id"]: r for r in data.pending}
+            if self._sidebar:
+                self._sync_sidebar(current)
 
             if self._known is None:
                 # First time ever: don't spam notifications for an existing backlog.
@@ -95,6 +118,23 @@ class SeerrNotifier:
             self._known = set(current)
             await self._save()
 
+    @callback
+    def _sync_sidebar(self, current: dict[int, dict[str, Any]]) -> None:
+        """Make the sidebar match the waiting requests.
+
+        Home Assistant forgets these notifications on a restart, so requests still
+        waiting are shown again. One the user dismisses stays away until then.
+        """
+        for request_id in current.keys() - self._in_sidebar:
+            request = current[request_id]
+            title, message = _describe(request)
+            if request.get("seerr_url"):
+                message += f"\n\n[Open in Seerr]({request['seerr_url']})"
+            persistent_notification.async_create(self.hass, message, title, _tag(request_id))
+        for request_id in self._in_sidebar - current.keys():
+            persistent_notification.async_dismiss(self.hass, _tag(request_id))
+        self._in_sidebar = set(current)
+
     async def _save(self) -> None:
         await self._store.async_save(
             {"known": sorted(self._known or []), "notified": sorted(self._notified)}
@@ -112,16 +152,7 @@ class SeerrNotifier:
 
     async def _send_request(self, request: dict[str, Any]) -> None:
         request_id = request["id"]
-        name = request["title"] + (f" ({request['year']})" if request.get("year") else "")
-        extras = []
-        if request["type"] == "tv" and request.get("seasons"):
-            extras.append(season_text(request["seasons"]))
-        if request.get("is4k"):
-            extras.append("4K")
-        message = f"{request['requested_by']} requested {name}"
-        if extras:
-            message += " · " + ", ".join(extras)
-
+        title, message = _describe(request)
         data: dict[str, Any] = {
             "tag": _tag(request_id),
             "group": "seerr-requests",
@@ -140,8 +171,7 @@ class SeerrNotifier:
             data["url"] = request["seerr_url"]  # iOS
             data["clickAction"] = request["seerr_url"]  # Android
 
-        kind = "TV" if request["type"] == "tv" else "movie"
-        await self._send_all({"title": f"New {kind} request", "message": message, "data": data})
+        await self._send_all({"title": title, "message": message, "data": data})
 
     async def _on_action(self, event: Event) -> None:
         action = str(event.data.get("action", ""))

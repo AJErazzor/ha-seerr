@@ -17,6 +17,7 @@ from homeassistant.helpers.network import NoURLAvailableError
 from .api import SeerrAuthError, SeerrClient, SeerrConnectionError, SeerrError
 from .const import (
     CONF_EXTERNAL_URL,
+    CONF_HA_NOTIFICATIONS,
     CONF_NOTIFY_SERVICES,
     CONF_SCAN_INTERVAL,
     CONF_WEBHOOK_ID,
@@ -103,7 +104,7 @@ class SeerrConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class SeerrOptionsFlow(OptionsFlow):
-    """Refresh interval and which phones get notifications."""
+    """Refresh interval, which phones get notifications, and the sidebar notifications."""
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
@@ -136,6 +137,9 @@ class SeerrOptionsFlow(OptionsFlow):
                         mode=selector.SelectSelectorMode.LIST,
                     )
                 ),
+                vol.Optional(
+                    CONF_HA_NOTIFICATIONS, default=current.get(CONF_HA_NOTIFICATIONS, False)
+                ): selector.BooleanSelector(),
                 vol.Optional(
                     CONF_SCAN_INTERVAL,
                     default=current.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),

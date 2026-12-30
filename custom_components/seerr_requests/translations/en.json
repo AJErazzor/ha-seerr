@@ -33,10 +33,12 @@
         "description": "**Instant updates (recommended):** in Seerr go to Settings → Notifications → Webhook, turn it on, set the Webhook URL to:\n\n`{webhook_url}`\n\nand tick the notification types you want (at least *Request Pending Approval*). Without this, Home Assistant only checks at the interval below.",
         "data": {
           "notify_services": "Send phone notifications to",
+          "ha_notifications": "Also show in Home Assistant notifications",
           "scan_interval": "Check Seerr every"
         },
         "data_description": {
-          "notify_services": "Each phone gets new requests with Approve and Decline buttons. Leave empty for no notifications."
+          "notify_services": "Each phone gets new requests with Approve and Decline buttons. Leave empty for no phone notifications.",
+          "ha_notifications": "Shows every waiting request under Notifications in the sidebar, and clears it once it's approved or declined."
         }
       }
     }

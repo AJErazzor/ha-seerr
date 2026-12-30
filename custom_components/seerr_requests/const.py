@@ -7,6 +7,7 @@ DOMAIN = "seerr_requests"
 CONF_EXTERNAL_URL = "external_url"
 CONF_WEBHOOK_ID = "webhook_id"
 CONF_NOTIFY_SERVICES = "notify_services"
+CONF_HA_NOTIFICATIONS = "ha_notifications"
 CONF_SCAN_INTERVAL = "scan_interval"
 
 DEFAULT_SCAN_INTERVAL = 60  # seconds
