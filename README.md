@@ -9,6 +9,7 @@ See, approve and reject [Seerr](https://seerr.dev) requests from Home Assistant 
 - **Pending requests sensor** — `sensor.seerr_pending_requests`, the number waiting, with every request (title, year, who, when, poster, fanart, summary, links) in its attributes.
 - **Approved requests sensor** — `sensor.seerr_approved_requests`, approved requests that aren't in your library yet, each with a status: `approved`, `downloading` or `partially_available`, and who approved it.
 - **Phone notifications** with the poster and **Approve / Decline** buttons. Tapping a button does the job; no automations needed. The notification clears itself if the request is handled somewhere else.
+- **Home Assistant notifications** (optional) — each waiting request under **Notifications** in the sidebar, cleared once it's approved or declined.
 - **Dashboard card** — fanart background (optional), poster, who requested it and when, summary, TMDB / IMDb / TVDB / Open in Seerr links, and Approve / Reject buttons. Reject needs two taps. A second section, **Approved · on its way**, lists approved requests with their status until they're fully available.
 - **Actions** `seerr_requests.approve` and `seerr_requests.decline` for your own automations and scripts.
 - **Events** `seerr_requests_new_request` and `seerr_requests_request_actioned` for your own automations.
@@ -40,13 +41,14 @@ The card is installed with the integration — you don't need to add a dashboard
 Open the integration → **Configure**:
 
 - **Send phone notifications to** — pick one or more `notify.mobile_app_…` phones.
+- **Also show in Home Assistant notifications** — shows every waiting request under **Notifications** in the sidebar, including ones already waiting when you turn it on. Off by default.
 - **Check Seerr every** — fallback polling interval (default 60 seconds).
 
 The options screen also shows your **webhook URL**. In Seerr go to **Settings → Notifications → Webhook**, turn it on, paste that URL, tick *Request Pending Approval* (and any others you like), and save. New requests then show up in Home Assistant within a second or two. The webhook only accepts calls from your local network, so use Home Assistant's local address.
 
 > Seerr has a single webhook. If you also use Home Assistant's built-in Seerr integration, it uses the same webhook slot — use one or the other for the webhook.
 
-On first setup, requests already waiting are **not** sent as notifications (so you don't get a flood); only new ones are.
+On first setup, requests already waiting are **not** sent to your phones (so you don't get a flood); only new ones are.
 
 ## The card
 
